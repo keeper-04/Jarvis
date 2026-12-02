@@ -13,7 +13,8 @@ A private voice assistant that runs completely on your own computer. You talk, i
 ## Run on Windows
 1. Install **Python 3.11 or 3.12** from python.org (tick "Add Python to PATH") and **Ollama** from ollama.com.
 2. Double-click `setup.bat`. It installs the packages and downloads the language model (about 5 GB, once).
-3. Double-click `run.bat` for voice, or `run.bat --text` to type instead (good for a first check).
+3. Double-click `run.bat` for voice, or `run.bat --text` to type instead (good for a first check). `run.bat` starts Ollama if needed and runs setup if you skipped it; the window stays open so you can read any message.
+4. If something does not work, open a terminal in this folder and run `.venv\Scripts\python -m jarvis --check`. It says which part is missing: packages, Ollama, the model or the microphone.
 
 Press Enter, wait for the beep, speak, then stop talking; it answers. Say "exit" to quit. The first voice run downloads the speech model (about 250 MB) and the voice (about 60 MB); after that it works offline.
 
