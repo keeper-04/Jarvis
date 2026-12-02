@@ -1,20 +1,27 @@
 # JARVIS
 
-A personal voice assistant for your own computer. You talk in Greek or English, it understands, acts, and answers out loud.
+A private voice assistant that runs completely on your own computer. You talk, it understands, acts, and answers out loud. No accounts, no API keys, no internet needed after setup.
 
-**Works now (prototype):** voice in, voice out, open apps, smart lists (to-do, shopping, ideas, any list you name; it files items by meaning and checks them off when you say you finished).
-**Not yet:** Google Calendar and Gmail (planned next), start with Windows, wake word.
+**Works now:** voice in, voice out (English), open apps, smart lists (to-do, shopping, ideas, any list you name; it files items by meaning and checks them off when you say you finished).
+**Not yet:** Google Calendar and Gmail, wake word, start with Windows.
+
+## How it works
+- **Listening:** Whisper (faster-whisper) turns your speech into text.
+- **Understanding:** a small language model running in Ollama decides what to do (default `qwen2.5:7b`).
+- **Speaking:** Piper reads the answer aloud.
 
 ## Run on Windows
-1. Install **Python 3.11 or 3.12** from python.org (tick "Add Python to PATH"). Newer versions may lack some packages.
-2. Double-click `setup.bat`. Then open the new `.env` file with Notepad, paste your Anthropic API key after `ANTHROPIC_API_KEY=` and save. (Make sure it is not saved as `.env.txt`.)
+1. Install **Python 3.11 or 3.12** from python.org (tick "Add Python to PATH") and **Ollama** from ollama.com.
+2. Double-click `setup.bat`. It installs the packages and downloads the language model (about 5 GB, once).
 3. Double-click `run.bat` for voice, or `run.bat --text` to type instead (good for a first check).
 
-Press Enter, wait for the beep, speak, then stop talking; it answers. Say "exit" or "αντίο" to quit. The first voice run downloads the speech model (about 500 MB for `small`). For better Greek on a fast PC set `JARVIS_WHISPER_MODEL=medium` in `.env`.
+Press Enter, wait for the beep, speak, then stop talking; it answers. Say "exit" to quit. The first voice run downloads the speech model (about 250 MB) and the voice (about 60 MB); after that it works offline.
+
+A PC with 16 GB of RAM runs the default model fine. If it feels slow, set `JARVIS_LLM=qwen2.5:3b` in a `.env` file (copy `.env.example`) and run `ollama pull qwen2.5:3b`. Small models can misunderstand now and then; a bigger one (for example `qwen2.5:14b`) is more reliable if your PC can take it.
 If listening cuts you off or never stops, tune `JARVIS_SILENCE_SECONDS` and `JARVIS_SPEECH_RATIO` in `.env`.
 
 ## Privacy
-Speech recognition and your lists run on your PC. Sent over the internet: the text of what you say and your open list items (to Anthropic, to understand you), and each spoken reply (to Microsoft's edge-tts voice service; without internet it falls back to offline Windows voices, which may lack Greek). The speech model is downloaded once from Hugging Face. No audio or transcripts are saved. Typical cost is a few cents per day.
+Nothing leaves your PC while JARVIS runs. The only downloads are the one-time model files (language model from Ollama, speech model and voice from Hugging Face). No audio or transcripts are saved. Your lists are in `data/lists.json`.
 
 ## Custom apps
 Add `data/apps.json`, e.g. `{"steam": "C:\\Program Files (x86)\\Steam\\steam.exe"}`.

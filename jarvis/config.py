@@ -9,10 +9,13 @@ except ImportError:  # dotenv is optional
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = Path(os.environ.get("JARVIS_DATA_DIR", ROOT / "data"))
-MODEL = os.environ.get("JARVIS_MODEL", "claude-sonnet-5-5")
-WHISPER_MODEL = os.environ.get("JARVIS_WHISPER_MODEL", "small")
-GREEK_VOICE = os.environ.get("JARVIS_GREEK_VOICE", "el-GR-AthinaNeural")
-ENGLISH_VOICE = os.environ.get("JARVIS_ENGLISH_VOICE", "en-GB-SoniaNeural")
+# The local language model, served by Ollama (https://ollama.com).
+LLM = os.environ.get("JARVIS_LLM", "qwen2.5:7b")
+OLLAMA_URL = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/")
+if not OLLAMA_URL.startswith("http"):
+    OLLAMA_URL = "http://" + OLLAMA_URL
+WHISPER_MODEL = os.environ.get("JARVIS_WHISPER_MODEL", "small.en")
+VOICE = os.environ.get("JARVIS_VOICE", "en_US-lessac-medium")
 SAMPLE_RATE = 16000
 SILENCE_SECONDS = float(os.environ.get("JARVIS_SILENCE_SECONDS", "1.8"))
 MAX_RECORD_SECONDS = float(os.environ.get("JARVIS_MAX_RECORD_SECONDS", "60"))

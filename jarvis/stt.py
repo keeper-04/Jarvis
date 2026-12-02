@@ -1,10 +1,9 @@
-"""Speech to text, fully local (faster-whisper). Understands Greek and English."""
+"""Speech to text, fully local (faster-whisper, English)."""
 import numpy as np
 
 from . import config
 
-PROMPT = "Jarvis. Λίστα, to do, ψώνια, shopping, ιδέες. Άνοιξε notepad, Chrome, Spotify."
-ALLOWED = ("el", "en")
+PROMPT = "Jarvis. Add to my to do list, shopping list, ideas. Open Notepad, Chrome, Spotify."
 
 
 def beep(freq=880, ms=120):
@@ -44,17 +43,9 @@ class Listener:
     def transcribe(self, audio):
         if audio is None:
             return ""
-        audio = audio.astype(np.float32)
-        kw = dict(vad_filter=True, beam_size=5, initial_prompt=PROMPT)
-        segments, info = self.model.transcribe(audio, **kw)
-        text = " ".join(s.text.strip() for s in segments).strip()
-        if info.language not in ALLOWED:
-            # Short commands are sometimes mis-detected as another language: pick el or en.
-            probs = dict(info.all_language_probs or [])
-            best = max(ALLOWED, key=lambda l: probs.get(l, 0))
-            segments, _ = self.model.transcribe(audio, language=best, **kw)
-            text = " ".join(s.text.strip() for s in segments).strip()
-        return text
+        segments, _info = self.model.transcribe(
+            audio.astype(np.float32), language="en", vad_filter=True, beam_size=5, initial_prompt=PROMPT)
+        return " ".join(s.text.strip() for s in segments).strip()
 
     def listen(self):
         return self.transcribe(self.record())

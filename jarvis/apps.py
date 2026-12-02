@@ -24,15 +24,6 @@ DEFAULT_APPS = {
     "excel": "excel",
     "spotify": "spotify",
     "terminal": "wt.exe",
-    # Greek spoken names
-    "σημειωματάριο": "notepad.exe",
-    "αριθμομηχανή": "calc.exe",
-    "κομπιουτεράκι": "calc.exe",
-    "χρώμιο": "chrome",
-    "φάιρφοξ": "firefox",
-    "βορντ": "winword",
-    "έξελ": "excel",
-    "σποτιφάι": "spotify",
 }
 
 

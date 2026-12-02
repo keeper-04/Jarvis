@@ -1,55 +1,72 @@
-"""Text to speech. Neural voices via edge-tts when online, Windows voices as fallback."""
-import asyncio
-import os
-import re
+"""Text to speech, fully local (Piper). Falls back to the Windows voice if Piper is unavailable."""
+import subprocess
+import sys
 import tempfile
+import urllib.request
+import wave
+from pathlib import Path
+
+import numpy as np
 
 from . import config
 
-_GREEK = re.compile(r"[Ͱ-Ͽἀ-῿]")
+_BASE = "https://huggingface.co/rhasspy/piper-voices/resolve/main"
 
 
-def is_greek(text):
-    letters = [c for c in text if c.isalpha()]
-    return bool(letters) and sum(bool(_GREEK.match(c)) for c in letters) / len(letters) > 0.3
+def _voice_url(voice):
+    # en_US-lessac-medium -> en/en_US/lessac/medium/en_US-lessac-medium
+    lang_region, name, quality = voice.split("-")
+    return f"{_BASE}/{lang_region.split('_')[0]}/{lang_region}/{name}/{quality}/{voice}"
+
+
+def ensure_voice(voice=None):
+    """Download the voice files once (about 60 MB); after that no internet is needed."""
+    voice = voice or config.VOICE
+    folder = config.DATA_DIR / "voices"
+    folder.mkdir(parents=True, exist_ok=True)
+    model = folder / f"{voice}.onnx"
+    for suffix in (".onnx", ".onnx.json"):
+        target = folder / f"{voice}{suffix}"
+        if not target.exists():
+            print(f"Downloading voice file {target.name} (one time)...")
+            tmp = target.with_suffix(target.suffix + ".part")
+            urllib.request.urlretrieve(_voice_url(voice) + suffix, tmp)
+            tmp.replace(target)
+    return model
 
 
 class Speaker:
+    def __init__(self):
+        self.model = None
+        try:
+            self.model = ensure_voice()
+        except Exception as exc:
+            print(f"(Piper voice unavailable: {exc}; using the Windows voice)")
+
     def speak(self, text):
         if not text:
             return
-        try:
-            self._speak_edge(text)
-        except Exception as exc:
-            print(f"(online voice unavailable: {exc}; using the offline voice)")
-            self._speak_local(text)
+        if self.model:
+            try:
+                self._speak_piper(text)
+                return
+            except Exception as exc:
+                print(f"(Piper failed: {exc}; using the Windows voice)")
+        self._speak_windows(text)
 
-    def _speak_edge(self, text):
-        import edge_tts
-        import pygame
-        voice = config.GREEK_VOICE if is_greek(text) else config.ENGLISH_VOICE
-        fd, path = tempfile.mkstemp(suffix=".mp3")
-        os.close(fd)
-        try:
-            asyncio.run(edge_tts.Communicate(text, voice).save(path))
-            if not pygame.mixer.get_init():
-                pygame.mixer.init()
-            pygame.mixer.music.load(path)
-            pygame.mixer.music.play()
-            while pygame.mixer.music.get_busy():
-                pygame.time.wait(50)
-            pygame.mixer.music.unload()
-        finally:
-            os.remove(path)
+    def _speak_piper(self, text):
+        import sounddevice as sd
+        with tempfile.TemporaryDirectory() as tmp:
+            wav_path = Path(tmp) / "out.wav"
+            subprocess.run([sys.executable, "-m", "piper", "-m", str(self.model), "-f", str(wav_path)],
+                           input=text.encode("utf-8"), check=True, capture_output=True, timeout=60)
+            with wave.open(str(wav_path), "rb") as w:
+                rate, frames = w.getframerate(), w.readframes(w.getnframes())
+        sd.play(np.frombuffer(frames, dtype=np.int16), rate)
+        sd.wait()
 
-    def _speak_local(self, text):
+    def _speak_windows(self, text):
         import pyttsx3
         engine = pyttsx3.init()
-        want = "el" if is_greek(text) else "en"
-        for v in engine.getProperty("voices"):
-            langs = [str(l).lower() for l in getattr(v, "languages", [])] + [v.name.lower(), v.id.lower()]
-            if any(want in l or ("greek" in l and want == "el") for l in langs):
-                engine.setProperty("voice", v.id)
-                break
         engine.say(text)
         engine.runAndWait()

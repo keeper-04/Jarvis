@@ -1,8 +1,6 @@
-anthropic>=0.40
 faster-whisper>=1.0
 sounddevice>=0.4
 numpy
-edge-tts>=6.1
-pygame>=2.5
+piper-tts>=1.2
 pyttsx3>=2.90
 python-dotenv>=1.0

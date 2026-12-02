@@ -1,14 +1,14 @@
-"""Run with:  python -m jarvis          (voice)
+"""JARVIS runs fully on this PC. Run with:  python -m jarvis          (voice)
               python -m jarvis --text   (type instead of talk, no mic/speakers needed)"""
 import argparse
 import sys
 
 from . import config
-from .brain import Brain
+from .brain import Brain, check_ready
 from .lists import ListStore
 from .tools import Tools
 
-EXIT_WORDS = {"exit", "quit", "goodbye", "bye", "έξοδος", "κλείσε", "αντίο", "τέλος"}
+EXIT_WORDS = {"exit", "quit", "goodbye", "bye", "shut down", "stop listening"}
 
 
 def _flush_stdin():
@@ -38,9 +38,10 @@ def main():
     if store.recovered_from:
         print(f"Warning: your lists file was unreadable. It was kept as {store.recovered_from.name}.")
     try:
-        brain = Brain(Tools(store), store)
+        check_ready()
     except RuntimeError as exc:
-        sys.exit(f"\n{exc}\nOpen the .env file in this folder, paste your key after ANTHROPIC_API_KEY=, save, and start again.")
+        sys.exit(f"\n{exc}")
+    brain = Brain(Tools(store), store)
 
     listener = speaker = None
     if not args.text:
@@ -61,7 +62,7 @@ def main():
             if not text:
                 print("(heard nothing)")
                 if speaker:
-                    speaker.speak("Δεν σε άκουσα. I didn't catch that.")
+                    speaker.speak("Sorry, I didn't catch that.")
                 continue
             print(f"You > {text}")
         else:
@@ -77,7 +78,7 @@ def main():
             reply = brain.respond(text)
         except Exception as exc:
             _log_error(exc)
-            reply = "Κάτι πήγε στραβά, δοκίμασε ξανά. Something went wrong, please try again."
+            reply = str(exc) if isinstance(exc, RuntimeError) else "Something went wrong, please try again."
         print(f"Jarvis > {reply}")
         if speaker:
             speaker.speak(reply)

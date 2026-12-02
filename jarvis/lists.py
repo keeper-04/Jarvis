@@ -34,7 +34,7 @@ class ListStore:
 
     @staticmethod
     def _norm(name):
-        """Case- and accent-insensitive key, so 'Αγορές' and 'αγορες' are one list."""
+        """Case- and accent-insensitive key, so 'Café' and 'cafe' are one list."""
         s = unicodedata.normalize("NFD", name.lower())
         s = "".join(c for c in s if not unicodedata.combining(c)).replace("ς", "σ")
         return " ".join(s.split())

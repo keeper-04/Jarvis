@@ -1,55 +1,61 @@
-from types import SimpleNamespace as NS
-
 from jarvis import apps
 from jarvis.brain import Brain
 from jarvis.lists import ListStore
 from jarvis.tools import Tools
-from jarvis.tts import is_greek
 
 
-def text(t):
-    return NS(type="text", text=t)
+def call(tool, **args):
+    return {"function": {"name": tool, "arguments": args}}
 
 
-def call(id_, tool, **args):
-    return NS(type="tool_use", id=id_, name=tool, input=args)
-
-
-class FakeClient:
+class FakeModel:
     """Plays back scripted assistant messages and records what it was sent."""
     def __init__(self, script):
         self.script = list(script)
         self.requests = []
-        self.messages = self
 
-    def create(self, **kw):
-        self.requests.append(kw)
-        return NS(content=self.script.pop(0))
+    def __call__(self, messages, tools):
+        self.requests.append(messages)
+        return self.script.pop(0)
+
+
+def say(t):
+    return {"role": "assistant", "content": t}
+
+
+def tools_msg(*calls):
+    return {"role": "assistant", "content": "", "tool_calls": list(calls)}
 
 
 def make(tmp_path, script):
     store = ListStore(tmp_path / "lists.json")
     launched = []
-    tools = Tools(store, launcher=launched.append)
-    client = FakeClient(script)
-    return Brain(tools, store, client=client), store, client, launched
+    model = FakeModel(script)
+    return Brain(Tools(store, launcher=launched.append), store, chat=model), store, model, launched
 
 
 def test_add_and_complete_flow(tmp_path):
-    brain, store, client, _ = make(tmp_path, [
-        [call("a", "add_to_list", list_name="shopping", items=["γάλα", "ψωμί"]), ],
-        [text("Τα πρόσθεσα.")],
+    brain, store, model, _ = make(tmp_path, [
+        tools_msg(call("add_to_list", list_name="shopping", items=["milk", "bread"])), say("Added."),
     ])
-    assert brain.respond("πρέπει να αγοράσω γάλα και ψωμί") == "Τα πρόσθεσα."
-    assert [e["text"] for e in store.get("shopping")] == ["γάλα", "ψωμί"]
+    assert brain.respond("I need to buy milk and bread") == "Added."
+    assert [e["text"] for e in store.get("shopping")] == ["milk", "bread"]
     milk = store.get("shopping")[0]["id"]
 
-    brain.client.script = [[call("b", "complete_items", list_name="shopping", item_ids=[milk])], [text("Done.")]]
-    brain.respond("πήρα το γάλα")
+    model.script = [tools_msg(call("complete_items", list_name="shopping", item_ids=[milk])), say("Done.")]
+    brain.respond("I bought the milk")
     assert store.get("shopping")[0]["done"] and not store.get("shopping")[1]["done"]
-    # the lists context was refreshed on the second request and shows the item ids
-    assert milk in client.requests[1]["system"]  # open items carry ids
-    assert "1 done" in client.requests[-1]["system"]
+    assert milk in model.requests[1][0]["content"]          # open items carry ids in the context
+    assert "1 done" in model.requests[-1][0]["content"]     # checked-off items are summarised
+
+
+def test_tool_arguments_sent_as_json_text(tmp_path):
+    brain, store, *_ = make(tmp_path, [
+        tools_msg({"function": {"name": "add_to_list", "arguments": '{"list_name": "to do", "items": ["call mum"]}'}}),
+        say("ok"),
+    ])
+    brain.respond("remind me to call mum")
+    assert store.get("to do")[0]["text"] == "call mum"
 
 
 def test_persistence(tmp_path):
@@ -59,7 +65,7 @@ def test_persistence(tmp_path):
 
 
 def test_open_app_uses_launcher(tmp_path):
-    brain, _, _, launched = make(tmp_path, [[call("a", "open_app", **{"name": "Notepad"})], [text("ok")]])
+    brain, _, _, launched = make(tmp_path, [tools_msg(call("open_app", **{"name": "Notepad"})), say("ok")])
     brain.respond("open notepad")
     assert launched == ["notepad.exe"]
 
@@ -69,42 +75,50 @@ def test_unknown_app_is_reported():
     assert not ok and "don't know" in msg
 
 
+def test_fuzzy_app_names():
+    got = []
+    assert apps.open_app("notpad", launcher=got.append)[0]
+    assert apps.open_app("Calculator", launcher=got.append)[0]
+    assert got == ["notepad.exe", "calc.exe"]
+
+
 def test_history_trim_keeps_tool_pairs_intact(tmp_path):
     script = []
     for i in range(20):
-        script += [[call(f"c{i}", "add_to_list", list_name="x", items=[str(i)])], [text("ok")]]
+        script += [tools_msg(call("add_to_list", list_name="x", items=[str(i)])), say("ok")]
     brain, *_ = make(tmp_path, script)
     for i in range(20):
         brain.respond(f"item {i}")
     h = brain.history
-    assert h[0]["role"] == "user" and isinstance(h[0]["content"], str)
-    assert len([m for m in h if m["role"] == "user" and isinstance(m["content"], str)]) == 12
+    assert h[0]["role"] == "user"
+    assert len([m for m in h if m["role"] == "user"]) == 12
+
+
+def test_failed_turn_rolls_back_history(tmp_path):
+    def boom(messages, tools):
+        raise RuntimeError("model is down")
+    store = ListStore(tmp_path / "l.json")
+    brain = Brain(Tools(store), store, chat=boom)
+    try:
+        brain.respond("hello")
+    except RuntimeError:
+        pass
+    assert brain.history == []
+    brain.chat = FakeModel([say("hi")])
+    assert brain.respond("hello again") == "hi"
 
 
 def test_bad_tool_args_do_not_crash(tmp_path):
     store = ListStore(tmp_path / "l.json")
     assert "Bad arguments" in Tools(store).run("add_to_list", {"wrong": 1})
     assert "Unknown tool" in Tools(store).run("nope", {})
+    assert "Unknown tool" in Tools(store).run("_open_app", {"name": "x"})
 
 
-def test_language_detection():
-    assert is_greek("Τα πρόσθεσα στη λίστα")
-    assert not is_greek("Added to your list")
-
-
-def test_failed_turn_rolls_back_history(tmp_path):
-    class Boom(FakeClient):
-        def create(self, **kw):
-            raise TimeoutError("network down")
-    store = ListStore(tmp_path / "l.json")
-    brain = Brain(Tools(store), store, client=Boom([]))
-    try:
-        brain.respond("hello")
-    except TimeoutError:
-        pass
-    assert brain.history == []
-    brain.client = FakeClient([[text("hi")]])
-    assert brain.respond("hello again") == "hi"
+def test_tool_exception_is_contained(tmp_path):
+    s = ListStore(tmp_path / "l.json")
+    t = Tools(s, launcher=lambda target: (_ for _ in ()).throw(OSError("boom")))
+    assert "boom" in t.run("open_app", {"name": "notepad"})
 
 
 def test_corrupt_file_is_kept_not_wiped(tmp_path):
@@ -115,19 +129,19 @@ def test_corrupt_file_is_kept_not_wiped(tmp_path):
     assert s.data == {}
 
 
-def test_accent_insensitive_lists_and_no_phantoms(tmp_path):
+def test_list_names_ignore_case_and_accents_and_no_phantoms(tmp_path):
     s = ListStore(tmp_path / "l.json")
-    s.add("Αγορές", ["γάλα"])
-    s.add("αγορες", ["ψωμί"])
-    assert s.names() == ["αγορεσ"] and len(s.get("ΑΓΟΡΕΣ")) == 2
+    s.add("Café", ["a"])
+    s.add("cafe", ["b"])
+    assert len(s.names()) == 1 and len(s.get("CAFÉ")) == 2
     s.remove("ghost", ["zzz"])
-    assert s.names() == ["αγορεσ"]
+    assert len(s.names()) == 1
 
 
 def test_item_found_even_if_list_name_is_wrong(tmp_path):
     s = ListStore(tmp_path / "l.json")
     e = s.add("shopping", ["milk"])[0]
-    assert s.set_done("to do", [e["id"]])  # wrong list name from the AI
+    assert s.set_done("to do", [e["id"]])
     assert s.get("shopping")[0]["done"]
 
 
@@ -154,20 +168,6 @@ def test_string_items_are_not_split_into_characters(tmp_path):
     assert [e["text"] for e in s.get("x")] == ["milk"]
 
 
-def test_tool_exception_is_contained(tmp_path):
-    s = ListStore(tmp_path / "l.json")
-    t = Tools(s, launcher=lambda target: (_ for _ in ()).throw(OSError("boom")))
-    assert "boom" in t.run("open_app", {"name": "notepad"})
-
-
-def test_greek_and_fuzzy_app_names():
-    got = []
-    assert apps.open_app("Σημειωματάριο", launcher=got.append)[0]
-    assert apps.open_app("notpad", launcher=got.append)[0]
-    assert got == ["notepad.exe", "notepad.exe"]
-    assert not apps.open_app("υπολογιστής", launcher=got.append)[0]  # "computer" is not the calculator
-
-
-def test_hello_does_not_exit():
-    from jarvis.__main__ import EXIT_WORDS
-    assert "γεια" not in EXIT_WORDS
+def test_voice_download_url():
+    from jarvis.tts import _voice_url
+    assert _voice_url("en_US-lessac-medium").endswith("/en/en_US/lessac/medium/en_US-lessac-medium")

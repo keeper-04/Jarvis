@@ -1,7 +1,7 @@
 """Actions JARVIS can take. TOOL_SCHEMAS is what the AI sees; Tools.run executes them."""
 from . import apps
 
-TOOL_SCHEMAS = [
+_SCHEMAS = [
     {
         "name": "open_app",
         "description": "Open an application on the user's computer by its common name (e.g. notepad, chrome, calculator).",
@@ -63,6 +63,12 @@ TOOL_SCHEMAS = [
         "description": "Return the checked-off items (hidden from the context by default). Optionally for one list.",
         "input_schema": {"type": "object", "properties": {"list_name": {"type": "string"}}},
     },
+]
+
+
+TOOL_SCHEMAS = [
+    {"type": "function", "function": {"name": t["name"], "description": t["description"], "parameters": t["input_schema"]}}
+    for t in _SCHEMAS
 ]
 
 
