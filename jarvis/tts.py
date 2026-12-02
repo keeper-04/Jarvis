@@ -20,7 +20,8 @@ class Speaker:
             return
         try:
             self._speak_edge(text)
-        except Exception:
+        except Exception as exc:
+            print(f"(online voice unavailable: {exc}; using the offline voice)")
             self._speak_local(text)
 
     def _speak_edge(self, text):
@@ -31,7 +32,8 @@ class Speaker:
         os.close(fd)
         try:
             asyncio.run(edge_tts.Communicate(text, voice).save(path))
-            pygame.mixer.init()
+            if not pygame.mixer.get_init():
+                pygame.mixer.init()
             pygame.mixer.music.load(path)
             pygame.mixer.music.play()
             while pygame.mixer.music.get_busy():

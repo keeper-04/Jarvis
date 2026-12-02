@@ -48,7 +48,8 @@ def test_add_and_complete_flow(tmp_path):
     brain.respond("πήρα το γάλα")
     assert store.get("shopping")[0]["done"] and not store.get("shopping")[1]["done"]
     # the lists context was refreshed on the second request and shows the item ids
-    assert milk in client.requests[-1]["system"]
+    assert milk in client.requests[1]["system"]  # open items carry ids
+    assert "1 done" in client.requests[-1]["system"]
 
 
 def test_persistence(tmp_path):
@@ -89,3 +90,84 @@ def test_bad_tool_args_do_not_crash(tmp_path):
 def test_language_detection():
     assert is_greek("Τα πρόσθεσα στη λίστα")
     assert not is_greek("Added to your list")
+
+
+def test_failed_turn_rolls_back_history(tmp_path):
+    class Boom(FakeClient):
+        def create(self, **kw):
+            raise TimeoutError("network down")
+    store = ListStore(tmp_path / "l.json")
+    brain = Brain(Tools(store), store, client=Boom([]))
+    try:
+        brain.respond("hello")
+    except TimeoutError:
+        pass
+    assert brain.history == []
+    brain.client = FakeClient([[text("hi")]])
+    assert brain.respond("hello again") == "hi"
+
+
+def test_corrupt_file_is_kept_not_wiped(tmp_path):
+    f = tmp_path / "l.json"
+    f.write_text("{not json", encoding="utf-8")
+    s = ListStore(f)
+    assert s.recovered_from and s.recovered_from.read_text() == "{not json"
+    assert s.data == {}
+
+
+def test_accent_insensitive_lists_and_no_phantoms(tmp_path):
+    s = ListStore(tmp_path / "l.json")
+    s.add("Αγορές", ["γάλα"])
+    s.add("αγορες", ["ψωμί"])
+    assert s.names() == ["αγορεσ"] and len(s.get("ΑΓΟΡΕΣ")) == 2
+    s.remove("ghost", ["zzz"])
+    assert s.names() == ["αγορεσ"]
+
+
+def test_item_found_even_if_list_name_is_wrong(tmp_path):
+    s = ListStore(tmp_path / "l.json")
+    e = s.add("shopping", ["milk"])[0]
+    assert s.set_done("to do", [e["id"]])  # wrong list name from the AI
+    assert s.get("shopping")[0]["done"]
+
+
+def test_no_duplicate_open_items(tmp_path):
+    s = ListStore(tmp_path / "l.json")
+    s.add("to do", ["call dentist"])
+    s.add("to do", ["Call Dentist"])
+    assert len(s.get("to do")) == 1
+
+
+def test_delete_list_needs_confirmation(tmp_path):
+    s = ListStore(tmp_path / "l.json")
+    s.add("x", ["a"])
+    t = Tools(s)
+    assert "confirm" in t.run("delete_list", {"list_name": "x", "confirmed": False})
+    assert s.names() == ["x"]
+    t.run("delete_list", {"list_name": "x", "confirmed": True})
+    assert s.names() == []
+
+
+def test_string_items_are_not_split_into_characters(tmp_path):
+    s = ListStore(tmp_path / "l.json")
+    Tools(s).run("add_to_list", {"list_name": "x", "items": "milk"})
+    assert [e["text"] for e in s.get("x")] == ["milk"]
+
+
+def test_tool_exception_is_contained(tmp_path):
+    s = ListStore(tmp_path / "l.json")
+    t = Tools(s, launcher=lambda target: (_ for _ in ()).throw(OSError("boom")))
+    assert "boom" in t.run("open_app", {"name": "notepad"})
+
+
+def test_greek_and_fuzzy_app_names():
+    got = []
+    assert apps.open_app("Σημειωματάριο", launcher=got.append)[0]
+    assert apps.open_app("notpad", launcher=got.append)[0]
+    assert got == ["notepad.exe", "notepad.exe"]
+    assert not apps.open_app("υπολογιστής", launcher=got.append)[0]  # "computer" is not the calculator
+
+
+def test_hello_does_not_exit():
+    from jarvis.__main__ import EXIT_WORDS
+    assert "γεια" not in EXIT_WORDS

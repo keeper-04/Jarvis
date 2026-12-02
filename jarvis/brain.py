@@ -1,5 +1,6 @@
 """The AI brain: turns what you said into actions and a short spoken reply."""
 import os
+from datetime import datetime
 
 from . import config
 from .tools import TOOL_SCHEMAS
@@ -12,8 +13,11 @@ You act through tools: open apps and manage lists. Rules for lists:
 - When the user says they finished something, find the matching item by meaning and check it off using its id. If two items could match, ask which one.
 - To read a list aloud, use the lists context below; mention only open items unless asked for done ones.
 - Never claim you did something unless a tool result confirms it.
+- Before deleting a list or removing items, say what will go and wait for a yes.
+- When asked what is left, read open items only, five at a time, and ask if they want more.
 Calendar and email are not connected yet: say so honestly if asked.
 
+Now: {now}
 Current lists (id, [ ] open / [x] done, text):
 {lists}
 """
@@ -31,17 +35,26 @@ class Brain:
             import anthropic
             if not os.environ.get("ANTHROPIC_API_KEY"):
                 raise RuntimeError("Set ANTHROPIC_API_KEY in your .env file (see .env.example).")
-            client = anthropic.Anthropic()
+            client = anthropic.Anthropic(timeout=30)
         self.client = client
         self.history = []
 
     def respond(self, user_text):
+        """On any failure the history is rolled back so the next turn still works."""
+        mark = len(self.history)
+        try:
+            return self._respond(user_text)
+        except Exception:
+            del self.history[mark:]
+            raise
+
+    def _respond(self, user_text):
         self.history.append({"role": "user", "content": user_text})
         for _ in range(MAX_TOOL_ROUNDS):
             msg = self.client.messages.create(
                 model=self.model,
-                max_tokens=600,
-                system=SYSTEM.format(lists=self.store.snapshot()),
+                max_tokens=1000,
+                system=SYSTEM.format(lists=self.store.snapshot(), now=datetime.now().strftime('%A %Y-%m-%d %H:%M')),
                 tools=TOOL_SCHEMAS,
                 messages=self.history,
             )

@@ -1,9 +1,11 @@
 """Open applications by spoken name."""
+import difflib
 import json
 import os
 import shutil
 import subprocess
 import sys
+import unicodedata
 
 from . import config
 
@@ -25,8 +27,19 @@ DEFAULT_APPS = {
     # Greek spoken names
     "σημειωματάριο": "notepad.exe",
     "αριθμομηχανή": "calc.exe",
-    "υπολογιστής": "calc.exe",
+    "κομπιουτεράκι": "calc.exe",
+    "χρώμιο": "chrome",
+    "φάιρφοξ": "firefox",
+    "βορντ": "winword",
+    "έξελ": "excel",
+    "σποτιφάι": "spotify",
 }
+
+
+def _key(name):
+    s = unicodedata.normalize("NFD", name.lower())
+    s = "".join(c for c in s if not unicodedata.combining(c)).replace("ς", "σ")
+    return " ".join(s.split())
 
 
 def load_apps():
@@ -42,11 +55,15 @@ def load_apps():
 
 def open_app(name, launcher=None):
     """Returns (ok, message). `launcher` is injectable for tests."""
-    key = name.lower().strip()
-    apps = load_apps()
+    apps = {_key(k): v for k, v in load_apps().items()}
+    key = _key(name)
     target = apps.get(key)
     if target is None:
-        return False, f"I don't know an app called '{name}'. Add it to data/apps.json."
+        close = difflib.get_close_matches(key, apps, n=1, cutoff=0.8)
+        if close:
+            target = apps[close[0]]
+        else:
+            return False, f"I don't know an app called '{name}'. It can be added in data/apps.json."
     launcher = launcher or _launch
     try:
         launcher(target)
@@ -57,8 +74,17 @@ def open_app(name, launcher=None):
 
 def _launch(target):
     if sys.platform.startswith("win"):
-        # `start` resolves app aliases and Start Menu entries, not just paths.
-        subprocess.Popen(f'start "" "{target}"', shell=True)
+        if "://" in target or target.endswith(":"):
+            os.startfile(target)  # URI style, e.g. spotify:
+            return
+        exe = shutil.which(target) or (target if os.path.exists(target) else None)
+        if exe:
+            os.startfile(exe)
+            return
+        # App Paths / Start Menu aliases: let the shell try, but report real failure
+        result = subprocess.run(["cmd", "/c", "start", "", target], capture_output=True, timeout=10)
+        if result.returncode != 0:
+            raise FileNotFoundError(f"{target} is not installed or not on this PC")
     elif sys.platform == "darwin":
         subprocess.Popen(["open", "-a", target])
     else:
